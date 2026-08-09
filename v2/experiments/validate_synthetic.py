@@ -1,14 +1,12 @@
 """
-M1 validation: round-trip a synthetic design through the reconstruction
+Validation: round-trip a synthetic design through the reconstruction
 pipeline and compare against ground truth.
 
 Renders ONLY tile polygon edges (no strapwork) as the test image, since
 `library/export.py`'s save_png/save_svg always draw strapwork on top
 regardless of preview_mode -- this pipeline currently targets tile-edge
 extraction (see faces.py's module docstring), so testing against a
-strapwork-free render isolates that signal cleanly. Strapwork-based
-extraction is a Milestone 2/3 extension once there's a real sample photo to
-design it against.
+strapwork-free render isolates that signal cleanly.
 
 Usage:
   python experiments/validate_synthetic.py --seed 1 --iterations 150

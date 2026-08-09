@@ -1,9 +1,9 @@
 """
 Export pipeline — JSON, DXF, SVG, PNG, info txt.
 
-Strapwork endpoints are computed by finding actual ray-ray intersections
-so that shared junction points are exactly coincident (no gaps, no overlaps).
-DLENS is used only as a fallback max-length guard for rays that hit no intersection.
+Strapwork: from the midpoint of every tile edge two segments are drawn into
+the tile, with the exact per-edge lengths in tiles.DLENS, so that the segments
+of each tile meet exactly (no gaps, no overlaps).
 """
 
 import json, math, os
@@ -16,7 +16,7 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import Polygon as MplPolygon
 
 from library.units import DesignSpec, px_to_mm
-from library.tiles import DLENS
+from library.tiles import DLENS, strap_edge_index
 
 if TYPE_CHECKING:
     from library.generator import GirihGenerator
@@ -69,7 +69,7 @@ def _strap_segments(generator):
         n      = len(tile.pointIndexes)
         for i in range(n):
             xm, ym, beta, gamma = _mid(generator, tIndex, i)
-            d1, d2 = DLENS[mtype][(i + offset) % n]
+            d1, d2 = DLENS[mtype][strap_edge_index(tile, i)]
             x2 = xm + math.cos(beta)  * length * d1
             y2 = ym + math.sin(beta)  * length * d1
             x3 = xm + math.cos(gamma) * length * d2

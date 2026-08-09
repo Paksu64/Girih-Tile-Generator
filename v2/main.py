@@ -68,10 +68,7 @@ def build_parser():
              "at shared seams across the full image; rotational = a medallion/"
              "rosette centered pattern -- detects the rotation center and fold "
              "order (5 or 10), and fills sparse/damaged sectors by rotating a "
-             "well-reconstructed sector into place. Default: tile-edges. (A "
-             "strapwork mode was tried and parked in "
-             "experiments/experimental_strapwork/ -- its math is validated "
-             "but real-photo recall isn't there yet.)",
+             "well-reconstructed sector into place. Default: tile-edges.",
     )
     parser.add_argument(
         "--copies", type=int, default=None,
@@ -93,6 +90,14 @@ def build_parser():
         choices=["none", "c5", "c10"],
         default=None,
         help="Rotational symmetry mode for a new design, or an override when loading one.",
+    )
+    parser.add_argument(
+        "--overlap",
+        choices=["separation", "exact"],
+        default="separation",
+        help="Overlap test: separation = vertex-separation heuristic (default, as in "
+             "the paper); exact = polygon-intersection test, which allows more "
+             "bowties but closes fewer vertices.",
     )
     parser.add_argument(
         "--groove", type=float, default=1.5, metavar="MM",
@@ -283,6 +288,7 @@ def main():
             gen.sideLength = original_side_px
             gen.iterations = args.iterations
             gen.retries = args.retries
+            gen.overlap_test = args.overlap
 
             t0 = time.time()
             gen.runGen3()
@@ -312,11 +318,12 @@ def main():
             iterations=args.iterations,
             retries=args.retries,
             symmetry_mode=(args.symmetry or "none"),
+            overlap_test=args.overlap,
         )
 
         t0 = time.time()
         gen.runGen3()
-        print(f"Done in {time.time() - t0:.1f}s")
+        print(f"Done in {time.time() - t0}s")
 
     if args.output:
         folder = resolve_output_folder(args.output, designs_dir)

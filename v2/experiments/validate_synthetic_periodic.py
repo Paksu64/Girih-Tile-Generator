@@ -1,11 +1,10 @@
 """
-M2.5 validation: build a synthetic *periodic* test image (one real
+Validation: build a synthetic *periodic* test image (one real
 generator-produced unit, tiled side by side N times), then check that
 `periodic.py` correctly detects the period, reconstructs the unit, and
 *attaches* copies at shared seam vertices instead of placing them as
 independent islands -- same round-trip-against-ground-truth methodology as
-`validate_synthetic.py` and the parked
-`experimental_strapwork/validate_synthetic_strapwork.py`.
+`validate_synthetic.py`.
 
 Note the synthetic source here isn't a single legal mega-tiling with
 matching boundary edges (it's the same unit copy-pasted, not a pattern

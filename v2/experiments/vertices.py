@@ -147,10 +147,7 @@ def build_graph_from_pairs(pairs, phase_deg=0.0, unit_length=None, cluster_tol=N
     Shared core: turn a list of point-pairs (each pair = the two endpoints
     of one graph edge, already in world/y-up space) into the clean planar
     graph faces.py expects. Used by `build_graph` (tile-edge input, pairs =
-    raw segment endpoints), and previously also by the parked strapwork
-    mode's `experimental_strapwork.strap_invert.build_graph_from_strapwork`
-    (pairs = each crossing's two inverted corner points) -- kept generic
-    enough that reusing it there needed no changes here.
+    raw segment endpoints).
 
     If `unit_length` is given, it's trusted as-is instead of being
     re-estimated (the strapwork path fit its own via a method suited to

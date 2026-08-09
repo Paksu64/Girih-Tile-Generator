@@ -1,11 +1,10 @@
 """
-M2.6 validation: build a synthetic rotationally-symmetric (c5/c10) test
+Validation: build a synthetic rotationally-symmetric (c5/c10) test
 image using the generator's own `symmetry_mode`, optionally blank out one
 angular sector, then check that `rotational.py` correctly detects the
 center and fold order and (when damaged) fills the missing sector by
 rotation -- same round-trip-against-ground-truth methodology as the other
-harnesses (`validate_synthetic.py`, `validate_synthetic_periodic.py`,
-the parked `experimental_strapwork/validate_synthetic_strapwork.py`).
+harnesses (`validate_synthetic.py`, `validate_synthetic_periodic.py`).
 
 Usage:
   python experiments/validate_synthetic_rotational.py --seed 1 --symmetry c10

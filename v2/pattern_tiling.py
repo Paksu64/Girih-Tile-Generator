@@ -213,6 +213,113 @@ def find_attach_vector(points, tiles, axis, merge_tol_frac=0.05,
     return best
 
 
+def _rotate_point(coord, center, angle_deg):
+    cx, cy = center
+    x, y = coord
+    rad = math.radians(angle_deg)
+    cos_t, sin_t = math.cos(rad), math.sin(rad)
+    dx, dy = x - cx, y - cy
+    return cx + dx * cos_t - dy * sin_t, cy + dx * sin_t + dy * cos_t
+
+
+def find_rotation_center(points, tiles, fold, merge_tol_frac=0.05):
+    """
+    Search for the rotation center that lets a `360/fold`-degree rotated
+    copy of the pattern attach to the original with maximum vertex
+    coincidence and zero tile-tile collision -- the rotational analog of
+    `find_attach_vector`. The angle itself isn't searched (`fold` fixes it
+    exactly, same as `library/generator.py`'s `_symmetry_steps` for
+    `symmetry_mode="c5"/"c10"`); only the center is unknown.
+
+    Candidates come from the pattern's own geometry rather than a blind 2D
+    search: every tile centroid and every vertex coordinate. A girih
+    rosette's true center is usually a decagon's centroid (a decagon has
+    no vertex sitting at its own center), but a 5-fold meeting point of
+    pentagons/bowties can also land exactly on a vertex, so both sources
+    are included.
+
+    Returns (center_x, center_y, coincidence_count), or None if no
+    collision-free candidate was found.
+    """
+    from shapely.geometry import Polygon
+    from shapely.strtree import STRtree
+
+    coords = [p.coords for p in points]
+    if not coords or not tiles:
+        return None
+
+    angle = 360.0 / fold
+    unit_length = tiles[0].sideLength
+    tol = max(2.0, unit_length * merge_tol_frac)
+
+    seen = set()
+    candidates = []
+    for t in tiles:
+        pts = [coords[i] for i in t.pointIndexes]
+        cx = sum(x for x, _ in pts) / len(pts)
+        cy = sum(y for _, y in pts) / len(pts)
+        key = (round(cx / tol), round(cy / tol))
+        if key not in seen:
+            seen.add(key)
+            candidates.append((cx, cy))
+    for cx, cy in coords:
+        key = (round(cx / tol), round(cy / tol))
+        if key not in seen:
+            seen.add(key)
+            candidates.append((cx, cy))
+
+    orig_polys = []
+    for t in tiles:
+        poly = Polygon([coords[i] for i in t.pointIndexes])
+        if not poly.is_valid:
+            poly = poly.buffer(0)
+        orig_polys.append(poly)
+    tree = STRtree(orig_polys)
+
+    best = None
+    for center in candidates:
+        rotated_coords = [_rotate_point(c, center, angle) for c in coords]
+
+        collided = False
+        for t in tiles:
+            tpoly = Polygon([rotated_coords[i] for i in t.pointIndexes])
+            if not tpoly.is_valid:
+                tpoly = tpoly.buffer(0)
+            for idx in tree.query(tpoly):
+                other = orig_polys[idx]
+                inter_area = tpoly.intersection(other).area
+                # An absolute area threshold doesn't scale: two tiles
+                # merely touching along a shared edge can still show a
+                # sliver of nonzero intersection from float64 rounding,
+                # and how big that sliver is scales with the tiles'
+                # coordinate magnitude, not with anything physical. Judge
+                # relative to the smaller tile's own area instead.
+                smaller_area = min(tpoly.area, other.area)
+                if smaller_area <= 0 or inter_area / smaller_area <= 1e-4:
+                    continue
+                # A rotated tile landing (near-)exactly on top of an
+                # original tile is the fold's own symmetry, not a
+                # collision -- e.g. the tile straddling the rotation
+                # center maps onto itself every step. Only a genuine
+                # partial overlap (low intersection-over-union) is a
+                # real collision.
+                union_area = tpoly.union(other).area
+                iou = inter_area / union_area if union_area > 0 else 0.0
+                if iou < 0.99:
+                    collided = True
+                    break
+            if collided:
+                break
+        if collided:
+            continue
+
+        count = _count_coincidences(coords, rotated_coords, tol)
+        if best is None or count > best[2]:
+            best = (center[0], center[1], count)
+
+    return best
+
+
 def _interior_angles_deg(pts):
     n = len(pts)
     out = []
@@ -336,6 +443,64 @@ def tile_grid(points, tiles, vec_x, vec_y, nx, ny, merge_tol_frac=0.15, side_px=
     return new_points, new_tiles
 
 
+def rosette_fill(points, tiles, center, fold, merge_tol_frac=0.15, side_px=None):
+    """
+    Build a full `fold`-fold rosette from a single wedge by rotating and
+    fusing `fold` copies around `center` at `360/fold`-degree steps --
+    rotational analog of `tile_grid`'s 2D translational grid. Copy `k` is
+    the whole pattern rotated by `k * 360/fold` degrees about `center`;
+    `k=0` keeps the original in place, matching how `tile_grid` keeps
+    `(i, j) = (0, 0)` unshifted.
+
+    Returns (new_points, new_tiles).
+    """
+    step_deg = 360.0 / fold
+
+    raw_coords = []
+    raw_masks = []
+    tile_refs = []  # (tile_type, offset, side_length, rotation_deg, [raw point indices])
+
+    for k in range(fold):
+        angle = k * step_deg
+        base = len(raw_coords)
+        for p in points:
+            raw_coords.append(_rotate_point(p.coords, center, angle))
+            raw_masks.append(p.mask)
+        for t in tiles:
+            tile_refs.append((
+                t.tileType, t.offset, t.sideLength, t.rotationDeg + angle,
+                [base + v for v in t.pointIndexes],
+            ))
+
+    unit_length = side_px if side_px is not None else (tiles[0].sideLength if tiles else 1.0)
+    tol = max(3.0, unit_length * merge_tol_frac)
+    centers, cluster_of = _cluster_points(raw_coords, tol)
+
+    new_points = [Point(coords=c, mask=[0] * 10) for c in centers]
+
+    # If the source pattern already has (or nearly has) `fold`-order
+    # symmetry about `center`, distinct copies can land two tiles on the
+    # exact same footprint -- not a seam merge (that's just shared
+    # vertices) but the *entire* tile recurring. Skip re-adding a tile
+    # whose merged vertex set has already been recorded, so the export
+    # doesn't carry duplicate overlapping cut paths.
+    seen_footprints = set()
+    new_tiles = []
+    for tile_type, offset, side_length, rotation_deg, vids in tile_refs:
+        merged_vids = [cluster_of[v] for v in vids]
+        footprint = (tile_type, frozenset(merged_vids))
+        if footprint in seen_footprints:
+            continue
+        seen_footprints.add(footprint)
+        new_tiles.append(Tile(
+            tileType=tile_type, pointIndexes=merged_vids, offset=offset,
+            sideLength=side_length, rotationDeg=rotation_deg, masks={},
+        ))
+
+    _recompute_masks(new_points, new_tiles)
+    return new_points, new_tiles
+
+
 def run(load_path, nx, ny, output_folder, groove_width_mm=1.5, preview_mode="full"):
     points, tiles, spec, side_px = load_design(load_path)
 
@@ -384,6 +549,50 @@ def run(load_path, nx, ny, output_folder, groove_width_mm=1.5, preview_mode="ful
     }
 
 
+def run_rosette(load_path, fold, output_folder, center_mm=None,
+                 groove_width_mm=1.5, preview_mode="full"):
+    points, tiles, spec, side_px = load_design(load_path)
+
+    if center_mm is not None:
+        center = (mm_to_px(center_mm[0]), mm_to_px(center_mm[1]))
+        center_count = None
+    else:
+        found = find_rotation_center(points, tiles, fold)
+        if found is None:
+            raise ValueError(
+                f"No collision-free rotation center found for fold={fold} -- "
+                "pattern may not have a natural fold-order symmetry point, "
+                "or is too small/sparse for a reliable match. Try passing "
+                "an explicit --center-x-mm/--center-y-mm."
+            )
+        cx, cy, center_count = found
+        center = (cx, cy)
+
+    new_points, new_tiles = rosette_fill(points, tiles, center, fold, side_px=side_px)
+
+    xs = [p.coords[0] for p in new_points]
+    ys = [p.coords[1] for p in new_points]
+    margin_px = side_px if side_px else mm_to_px(spec.side_mm)
+    result_width_mm = px_to_mm((max(xs) - min(xs)) + 2 * margin_px) if xs else spec.width_mm
+    result_height_mm = px_to_mm((max(ys) - min(ys)) + 2 * margin_px) if ys else spec.height_mm
+    new_spec = DesignSpec(result_width_mm, result_height_mm, spec.side_mm)
+
+    gen = SimpleNamespace(points=new_points, tiles=new_tiles)
+
+    os.makedirs(output_folder, exist_ok=True)
+    run_exports(gen, new_spec, output_folder, groove_width_mm=groove_width_mm, preview_mode=preview_mode)
+
+    return {
+        "vertex_count": len(new_points),
+        "tile_count": len(new_tiles),
+        "naive_vertex_count": len(points) * fold,
+        "fold": fold,
+        "spec": new_spec,
+        "center_mm": (px_to_mm(center[0]), px_to_mm(center[1])),
+        "center_coincidence_count": center_count,
+    }
+
+
 def _resolve_designs_dir():
     designs_dir = os.path.join(os.path.dirname(__file__), "designs")
     os.makedirs(designs_dir, exist_ok=True)
@@ -406,17 +615,26 @@ if __name__ == "__main__":
     import argparse
 
     p = argparse.ArgumentParser(
-        description="Repeat an existing girih design.json across a 2D grid, "
+        description="Repeat an existing girih design.json, either across a 2D "
+                    "translational grid or rotated into a fold-N rosette, "
                     "attaching copies at shared edges."
     )
+    p.add_argument("--mode", choices=["translate", "rotate"], default="translate",
+                   help="translate: nx x ny grid (default). rotate: fold-N rosette.")
     p.add_argument("--load", required=True, metavar="DIR",
                    help="Folder containing design.json -- a bare name resolves under designs/")
-    p.add_argument("--nx", type=int, default=2, help="Copies side-to-side (default 2)")
-    p.add_argument("--ny", type=int, default=2, help="Copies top-to-top (default 2)")
     p.add_argument("--output", required=True, metavar="DIR",
                    help="A bare name resolves under designs/, same as --load")
     p.add_argument("--groove", type=float, default=1.5, metavar="MM")
     p.add_argument("--preview", choices=["full", "strapwork"], default="full")
+    p.add_argument("--nx", type=int, default=2, help="[translate] Copies side-to-side (default 2)")
+    p.add_argument("--ny", type=int, default=2, help="[translate] Copies top-to-top (default 2)")
+    p.add_argument("--fold", type=int, default=10,
+                   help="[rotate] Rosette fold order, e.g. 5 or 10 (default 10)")
+    p.add_argument("--center-x-mm", type=float, default=None,
+                   help="[rotate] Explicit rotation center X in mm -- skips the center search")
+    p.add_argument("--center-y-mm", type=float, default=None,
+                   help="[rotate] Explicit rotation center Y in mm -- must be given with --center-x-mm")
     args = p.parse_args()
 
     designs_dir = _resolve_designs_dir()
@@ -427,18 +645,37 @@ if __name__ == "__main__":
     if not load_path.lower().endswith(".json"):
         load_path = os.path.join(load_path, "design.json")
 
-    result = run(load_path, args.nx, args.ny, output_folder,
-                 groove_width_mm=args.groove, preview_mode=args.preview)
-    xv = result["x_vector_mm"]
-    yv = result["y_vector_mm"]
-    print(f"X attach vector : ({xv[0]:.2f}, {xv[1]:.2f}) mm  "
-          f"({result['x_coincidence_count']} vertices coincide)")
-    print(f"Y attach vector : ({yv[0]:.2f}, {yv[1]:.2f}) mm  "
-          f"({result['y_coincidence_count']} vertices coincide)")
-    print(f"Grid       : {result['grid'][0]} x {result['grid'][1]}")
-    print(f"Vertices   : {result['vertex_count']} (naive copy-paste would be {result['naive_vertex_count']})")
-    print(f"Tiles      : {result['tile_count']}")
-    print(f"Canvas     : {result['spec'].width_mm:.1f} x {result['spec'].height_mm:.1f} mm")
+    if args.mode == "rotate":
+        if (args.center_x_mm is None) != (args.center_y_mm is None):
+            p.error("--center-x-mm and --center-y-mm must be given together")
+        center_mm = (args.center_x_mm, args.center_y_mm) if args.center_x_mm is not None else None
+
+        result = run_rosette(load_path, args.fold, output_folder, center_mm=center_mm,
+                              groove_width_mm=args.groove, preview_mode=args.preview)
+        cx, cy = result["center_mm"]
+        if result["center_coincidence_count"] is None:
+            print(f"Rotation center : ({cx:.2f}, {cy:.2f}) mm  (explicit)")
+        else:
+            print(f"Rotation center : ({cx:.2f}, {cy:.2f}) mm  "
+                  f"({result['center_coincidence_count']} vertices coincide)")
+        print(f"Fold       : {result['fold']}")
+        print(f"Vertices   : {result['vertex_count']} (naive copy-paste would be {result['naive_vertex_count']})")
+        print(f"Tiles      : {result['tile_count']}")
+        print(f"Canvas     : {result['spec'].width_mm:.1f} x {result['spec'].height_mm:.1f} mm")
+    else:
+        result = run(load_path, args.nx, args.ny, output_folder,
+                     groove_width_mm=args.groove, preview_mode=args.preview)
+        xv = result["x_vector_mm"]
+        yv = result["y_vector_mm"]
+        print(f"X attach vector : ({xv[0]:.2f}, {xv[1]:.2f}) mm  "
+              f"({result['x_coincidence_count']} vertices coincide)")
+        print(f"Y attach vector : ({yv[0]:.2f}, {yv[1]:.2f}) mm  "
+              f"({result['y_coincidence_count']} vertices coincide)")
+        print(f"Grid       : {result['grid'][0]} x {result['grid'][1]}")
+        print(f"Vertices   : {result['vertex_count']} (naive copy-paste would be {result['naive_vertex_count']})")
+        print(f"Tiles      : {result['tile_count']}")
+        print(f"Canvas     : {result['spec'].width_mm:.1f} x {result['spec'].height_mm:.1f} mm")
+
     print(f"\nWriting {output_folder}/ ...")
     print(
         "  ✓  design.json\n"

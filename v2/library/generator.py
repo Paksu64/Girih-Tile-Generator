@@ -18,6 +18,7 @@ class GirihGenerator:
         retries=10,
         symmetry_mode="none",
         symmetry_center=(0.0, 0.0),
+        overlap_test="separation",
     ):
         self.width = width
         self.height = height
@@ -26,10 +27,17 @@ class GirihGenerator:
         self.retries = retries
         self.symmetry_mode = (symmetry_mode or "none").lower()
         self.symmetry_center = symmetry_center
+        # "separation": the vertex-separation heuristic of version 2.0 (Eq. 7).
+        # "exact": polygon-intersection test plus a T-junction check (v2.1).
+        if overlap_test not in ("separation", "exact"):
+            raise ValueError("overlap_test must be 'separation' or 'exact'")
+        self.overlap_test = overlap_test
 
         self.points = []     # list[Point]
         self.tiles = []      # list[Tile]
         self.pointDistances = []  # (index, dist)
+        self._polys = []     # shapely polygon of each tile (exact mode only)
+        self._grid = {}      # (cx, cy) -> tile indices whose bbox touches the cell
 
     def tryAddPoint(self, length, coords, mask):
         x, y = coords
@@ -67,6 +75,53 @@ class GirihGenerator:
                 if math.hypot(p.coords[0] - px, p.coords[1] - py) < mind:
                     return False
         return True
+
+    # ---- exact overlap test (v2.1) -------------------------------------
+    def _cells(self, bounds):
+        c = 2 * self.sideLength
+        x0, y0, x1, y1 = bounds
+        for cx in range(math.floor(x0 / c), math.floor(x1 / c) + 1):
+            for cy in range(math.floor(y0 / c), math.floor(y1 / c) + 1):
+                yield (cx, cy)
+
+    def _register_poly(self, tile_idx, poly):
+        del self._polys[tile_idx:]
+        self._polys.append(poly)
+        for cell in self._cells(poly.bounds):
+            self._grid.setdefault(cell, []).append(tile_idx)
+
+    def _nearby_tiles(self, poly):
+        n = len(self.tiles)
+        seen = set()
+        for cell in self._cells(poly.bounds):
+            for ti in self._grid.get(cell, ()):
+                if ti < n and ti < len(self._polys) and ti not in seen:
+                    seen.add(ti)
+                    yield ti
+
+    def testTileExact(self, idxs, newIdxs, length):
+        """True if the tile with vertex indices `idxs` overlaps no placed tile
+        and forms no T-junction (a vertex lying inside another tile's edge)."""
+        from shapely.geometry import Polygon, Point as SPoint
+        if len(self._polys) < len(self.tiles):      # e.g. a design loaded from JSON
+            self._polys, self._grid = [], {}
+            for k, t in enumerate(self.tiles):
+                self._register_poly(k, Polygon([self.points[i].coords for i in t.pointIndexes]))
+        poly = Polygon([self.points[i].coords for i in idxs])
+        tol_a = 1e-6 * length * length
+        tol_d = 1e-3 * length
+        own = set(idxs)
+        for ti in self._nearby_tiles(poly):
+            other = self._polys[ti]
+            if poly.intersection(other).area > tol_a:
+                return False, poly
+            for ni in newIdxs:                     # new vertex on an old edge
+                if other.exterior.distance(SPoint(self.points[ni].coords)) < tol_d:
+                    return False, poly
+            for pi in self.tiles[ti].pointIndexes:  # old vertex on a new edge
+                if pi not in own and poly.exterior.distance(SPoint(self.points[pi].coords)) < tol_d:
+                    return False, poly
+        return True, poly
 
     def _rollback_to(self, rollback, mask_rolls):
         for pid, m in mask_rolls.items():
@@ -113,7 +168,12 @@ class GirihGenerator:
             alfa += 180 - ang * 36
 
         newIdxs = list(range(rollback, len(self.points)))
-        if not self.testTileOverlap(newIdxs, length):
+        poly = None
+        if self.overlap_test == "exact":
+            ok, poly = self.testTileExact(idxs, newIdxs, length)
+        else:
+            ok = self.testTileOverlap(newIdxs, length)
+        if not ok:
             for pid, m in maskRoll.items():
                 removeMask(self.points[pid], m)
             self.points = self.points[:rollback]
@@ -121,6 +181,8 @@ class GirihGenerator:
             return -1
 
         self.tiles.append(Tile(tileType, idxs, offset, length, alfa, maskRoll))
+        if poly is not None:
+            self._register_poly(len(self.tiles) - 1, poly)
         return len(self.tiles) - 1
 
     def _symmetry_steps(self):
@@ -176,6 +238,7 @@ class GirihGenerator:
                             removeMask(self.points[pid], m)
                 self.points = self.points[:rollback]
                 self.tiles = self.tiles[:tiles_rollback]
+                del self._polys[tiles_rollback:]
                 self.pointDistances = point_dist_rollback
                 return -1
             placed.append(t_idx)

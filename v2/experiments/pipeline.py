@@ -1,12 +1,8 @@
 """End-to-end orchestration of the reconstruction pipeline stages:
 preprocess -> lines -> vertices -> faces -> assemble.
 
-Strapwork input mode was tried and parked (see
-`experiments/experimental_strapwork/`) -- its math is validated exact,
-but real-photo crossing-matching recall plateaus around 50%, and that gap
-needs its own follow-up work. This module only carries the working
-tile-edges path now; `periodic.py` builds on it for symmetry-based
-reconstruction.
+Only tile-edge images are supported; `periodic.py` and `rotational.py`
+build on this pipeline for symmetry-based reconstruction.
 """
 from . import assemble, faces, preprocess
 from . import lines as lines_mod
@@ -17,8 +13,7 @@ def run(image_path, corners=None, side_mm=25.0, folder=None, groove_width_mm=1.5
         input_mode="tile-edges"):
     if input_mode != "tile-edges":
         raise ValueError(
-            f"unsupported input_mode: {input_mode!r} (only 'tile-edges' is active; "
-            "strapwork mode is parked in experiments/experimental_strapwork/)"
+            f"unsupported input_mode: {input_mode!r} (only 'tile-edges' is supported)"
         )
 
     img = preprocess.load_image(image_path)

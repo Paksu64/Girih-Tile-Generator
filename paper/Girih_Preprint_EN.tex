@@ -1,0 +1,625 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{subcaption}
+\usepackage[round]{natbib}
+\usepackage[ruled,linesnumbered,vlined]{algorithm2e}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,citecolor=blue!60!black,urlcolor=blue!60!black]{hyperref}
+\usepackage{enumitem}
+
+\newtheorem{lemma}{Lemma}
+\newtheorem{proposition}{Proposition}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\theoremstyle{remark}
+\newtheorem*{remark}{Remark}
+
+\SetKwFunction{PlaceTile}{PlaceTile}
+\SetKwComment{tcp}{// }{}
+\newcommand{\eps}{\varepsilon}
+
+\hypersetup{pdftitle={Angular Structure and Algorithmic Generation of Girih Tilings: A Discrete Angular-Sector Approach},
+            pdfauthor={Deniz Filiz, Inci Gencer, Poyraz Aksu}}
+
+\title{Angular Structure and Algorithmic Generation\\ of Girih Tilings:\\ A Discrete Angular-Sector Approach}
+\author{Deniz Filiz\textsuperscript{1}, \.{I}nci Gencer\textsuperscript{1}, and Poyraz Aksu\textsuperscript{1}\\[6pt]
+\normalsize\textsuperscript{1}\"{O}zel \.{I}zmir Bah\c{c}e\c{s}ehir Koleji 50.\ Y{\i}l Fen ve Teknoloji Lisesi, \.{I}zmir, T\"{u}rkiye\\
+\small Contact: \texttt{denizfiliz09@gmail.com}, \texttt{gencerinci35@gmail.com}, \texttt{poyraz@aksu.gen.tr}}
+\date{November 2026\\ \small Preprint --- not peer reviewed}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Girih patterns are interlaced geometric ornaments found throughout Seljuk, Ilkhanid and Ottoman architecture. Since the work of \citet{lu2007}, many of these patterns have been described as tilings by five equilateral ``girih tiles'' whose vertex angles are all integer multiples of $36^\circ$. In this paper we turn this description into an explicit generation procedure. We show that the five-tile set forces every edge into one of ten fixed directions, so that the neighbourhood of every vertex of a partial tiling can be stored exactly as a 10-bit angular-sector mask, and that a vertex with a single free $36^\circ$ sector can never be closed. Using the same representation, an exhaustive search shows that girih tiles can meet at a vertex in exactly 269 distinct ways, up to rotation and reflection. We also give exact closed-form lengths for the strapwork decoration. On this basis we built an open-source Python generator that grows a tiling by filling the free angular slots at each vertex with randomly chosen tile corners, subject to a vertex-merging test, a mask-compatibility test and a vertex-separation test. The generator supports five- and ten-fold rotational symmetry, works in millimetres, renders the strapwork, and exports DXF files for CNC or laser fabrication. In 34 test runs, an exact polygon-intersection check found no overlapping tiles; a radial growth strategy closed 96\% of interior vertices, compared with 79\% for sequential growth. The generated designs use 140 of the 269 vertex types. We show that the remaining gaps are dead ends created by earlier random choices, not vertices that were left unvisited, and discuss how they can be addressed.
+\end{abstract}
+
+\noindent\textbf{Keywords:} girih tiles; Islamic geometric patterns; algorithmic generation; decagonal tilings; vertex configurations; computational geometry; cultural heritage
+
+\section{Introduction}
+
+Geometric ornament is one of the defining features of architecture in the Islamic world. In medreses, mosques, tombs and palaces, interlaced star-and-polygon patterns (Persian \emph{girih}, ``knot'') cover walls, portals and domes \citep{tennant2008,hogendijk2012}. Beyond their aesthetic role, these designs reflect the mathematical knowledge of the craftsmen who produced them \citep{hogendijk2012,qais2024}.
+
+\citet{lu2007} argued that a large family of these patterns, including some with near-quasicrystalline order, can be produced by tessellating the plane with five tile shapes---the decagon, pentagon, rhombus, elongated hexagon and bowtie---and then drawing a fixed decoration line on each tile. Ink drawings of these tiles appear in panel 28 of the Topkap{\i} Scroll \citep{necipoglu1995}. Subsequent work has examined how far this tile-based view explains historical designs \citep{cromwell2009,bonner2003} and how Islamic geometric patterns can be generated or classified computationally \citep{salman1991,abas1994,aljamali2004,djibril2008,akbari2021,ranjazmay2023,azizi2025}.
+
+Although the five-tile description is well known, it is usually presented visually. Recent reviews note that systematic, algorithmic treatments that start from the underlying geometric rules remain comparatively limited \citep{ranjazmay2023}. This paper addresses three questions:
+\begin{enumerate}
+  \item Which geometric rules are sufficient to describe the local structure of a girih tiling?
+  \item Can these rules be turned into an algorithm that generates girih tilings automatically?
+  \item Can the same algorithm both approximate historical compositions and produce new designs?
+\end{enumerate}
+
+\paragraph{Contributions.}
+\begin{itemize}
+  \item A discrete angular model in which every vertex of a partial girih tiling is represented by a 10-bit sector mask. We show that this representation is exact for the five girih tiles (Section~\ref{sec:model}).
+  \item A complete enumeration of the ways girih tiles can meet at a vertex: there are exactly 269 vertex configurations up to rotation and reflection (Section~\ref{sec:vertex}).
+  \item An open-source generator built on this model, with random slot filling, three frontier-selection strategies, five- and ten-fold symmetry, physical units and continuation from stored designs (Section~\ref{sec:algo}).
+  \item A strapwork-rendering step with exact closed-form segment lengths, and a fabrication-ready DXF export (Section~\ref{sec:strap}).
+  \item A quantitative evaluation of the growth strategies, including an independent overlap check, run-time measurements, the vertex types the generator actually uses, and a diagnosis of why gaps remain (Sections~\ref{sec:results}--\ref{sec:discussion}).
+\end{itemize}
+
+\section{Related work}
+
+\paragraph{Girih tiles and quasi-periodicity.} \citet{lu2007} identified the five girih tiles and argued that tilings by them, together with self-similar subdivision, explain the decagonal patterns of buildings such as the Darb-i Imam shrine. \citet{cromwell2009} critically examined the evidence for quasi-periodicity in five-fold Islamic ornament, and \citet{bonner2003} described historical traditions of self-similar design. \citet{tennant2008} discussed the girih tiles from an educational point of view. On the mathematical side, decagonal tilings have also been studied as models of quasicrystals \citep{fujita2010}.
+
+\paragraph{Symmetry analysis and classification.} \citet{abas1994} and \citet{salman1991} analysed the symmetry groups of several hundred Islamic patterns and built generation software from this analysis. \citet{djibril2008} used discrete symmetry groups to index and classify pattern images.
+
+\paragraph{Computational generation.} \citet{aljamali2004} proposed a grid-based method for classifying and constructing Islamic star patterns. \citet{akbari2021} surveyed algorithms for drawing and analysing Islamic geometric patterns, and \citet{ranjazmay2023} reviewed applications in computer science and architecture. \citet{azizi2025} presented a parametric method for constructing hybrid girihs.
+
+\paragraph{Collision detection.} Deciding whether a new tile overlaps existing ones is a collision-detection problem. Exact and incremental methods for polygonal models are surveyed by \citet{jimenez2001} and \citet{weller2013}, and an incremental algorithm is given by \citet{ponamgi1997}. Our generator uses a much simpler vertex-separation test by default; its limitations, and an exact alternative, are discussed in Section~\ref{sec:discussion}.
+
+\section{Geometric model}\label{sec:model}
+
+\subsection{The five girih tiles}
+
+All girih tiles are equilateral polygons with a common side length $L$. Following the encoding used in our implementation, we write the interior angle at the $j$-th vertex of tile type $t$ as
+\begin{equation}
+  \theta_{t,j} = 36^\circ \cdot a_{t,j}, \qquad a_{t,j}\in\mathbb{Z}_{>0},
+\end{equation}
+so that each tile is described by its sequence of angular coefficients $(a_{t,1},\dots,a_{t,n_t})$ (Table~\ref{tab:coeff}, Figure~\ref{fig:tiles}). For comparison, a regular $n$-gon has interior angle $\theta_n = 180^\circ(1-2/n)$; only the decagon and pentagon in the set are regular.
+
+\begin{table}[ht]
+\centering
+\caption{Angular coefficients of the five girih tiles (vertex angle $= 36^\circ\times$ coefficient).}\label{tab:coeff}
+\begin{tabular}{llll}
+\toprule
+Tile & Vertices $n_t$ & Coefficients $(a_{t,j})$ & Interior angles\\
+\midrule
+Decagon & 10 & $(4,4,4,4,4,4,4,4,4,4)$ & all $144^\circ$\\
+Pentagon & 5 & $(3,3,3,3,3)$ & all $108^\circ$\\
+Rhombus & 4 & $(2,3,2,3)$ & $72^\circ$, $108^\circ$\\
+Elongated hexagon & 6 & $(2,4,4,2,4,4)$ & $72^\circ$, $144^\circ$\\
+Bowtie & 6 & $(2,2,6,2,2,6)$ & $72^\circ$, $216^\circ$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{fig/fig1_tiles.pdf}
+\caption{The five girih tiles drawn from their angular coefficients. The bowtie is the only non-convex tile (two reflex angles of $216^\circ$).}\label{fig:tiles}
+\end{figure}
+
+\begin{lemma}[Angle-sum consistency]\label{lem:sum}
+For every tile type, $\sum_j a_{t,j} = 5\,(n_t-2)$.
+\end{lemma}
+\begin{proof}
+Each interior angle of a tile is $36^\circ$ times its angle coefficient. To obtain a formula in terms of these coefficients, we start from the interior angle sum $180^\circ(n-2)$, which holds for every simple $n$-gon, convex or not, and divide by $36^\circ$. This gives $\sum_j a_{t,j}=5(n-2)$. The values in Table~\ref{tab:coeff} confirm this for all five tiles: the sums $40, 15, 10, 20, 20$ equal $5(n_t-2)$ for $n_t = 10, 5, 4, 6, 6$.
+\end{proof}
+
+\begin{lemma}[Ten edge directions]\label{lem:dir}
+If the first tile of a tiling is placed with one edge along the direction $0^\circ$, and every subsequent tile is attached edge-to-edge, then every edge of every tile lies along one of the ten directions $36^\circ k$, $k=0,\dots,9$.
+\end{lemma}
+\begin{proof}
+Every interior angle of a girih tile is a multiple of $36^\circ$, so the directions of any two edges of the same tile differ by a multiple of $36^\circ$; at vertex $j$ the direction changes by $180^\circ-\theta_{t,j} = 36^\circ(5-a_{t,j})$. A tile attached edge-to-edge shares one edge with a tile already placed, and the two share the same direction. If that direction is $36^\circ k$, every other edge of the new tile therefore also lies along a multiple of $36^\circ$. Starting from the first tile, the property holds for every tile by induction. Since $36^\circ\cdot 10 = 360^\circ$, there are exactly ten distinct directions.
+\end{proof}
+
+Lemma~\ref{lem:dir} is the geometric reason why girih patterns show five- and ten-fold directional order \citep{lu2007,cromwell2009}: the whole tiling is built from only ten edge directions.
+
+\subsection{Sector masks}
+
+Because of Lemma~\ref{lem:dir}, the full angle around any vertex (node) $p_i$ of a partial tiling can be divided into ten sectors of $36^\circ$, and every tile corner at $p_i$ covers a whole number of consecutive sectors.
+
+\begin{definition}[Sector mask]
+The \emph{mask} of node $i$ is the binary vector
+\begin{equation}
+  M_i = (m_{i,1},\dots,m_{i,10}) \in \{0,1\}^{10},
+\end{equation}
+where $m_{i,k}=1$ if sector $k$ (the angular interval $[36^\circ(k-1),\,36^\circ k)$ around $p_i$) is already covered by a placed tile, and $m_{i,k}=0$ if it is still free.
+\end{definition}
+
+A tile corner with coefficient $a$ whose first edge points in direction $36^\circ s$ covers sectors $s+1,\dots,s+a$ (indices modulo 10). We denote its \emph{corner mask} by $A\in\{0,1\}^{10}$.
+
+\begin{definition}[Compatibility and update]
+A corner mask $A$ is \emph{compatible} with node $i$ if
+\begin{equation}\label{eq:compat}
+  m_{i,k} + A_k \le 1 \quad\text{for all } k\in\{1,\dots,10\},
+\end{equation}
+i.e.\ the corner does not cover any sector that is already occupied. If the corner is accepted, the mask is updated by $M_i \leftarrow M_i + A$.
+\end{definition}
+
+The number of free sectors and the corresponding free angle at node $i$ are
+\begin{equation}
+  S_i = \sum_{k=1}^{10} (1-m_{i,k}), \qquad \Phi_i = 36^\circ\cdot S_i .
+\end{equation}
+A corner with coefficient $a$ can only be placed if $a\le S_i$ (necessary, not sufficient, since the free sectors must also be consecutive). A node is \emph{closed} when $S_i=0$, which is equivalent to the familiar vertex condition that the angles of the tiles meeting at an interior vertex sum to $360^\circ$:
+\begin{equation}
+  \sum_r \theta_r = 360^\circ \iff S_i = 0 .
+\end{equation}
+Figure~\ref{fig:mask} shows an example of a compatibility check and update.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.8\textwidth]{fig/fig2_masks.pdf}
+\caption{Sector-mask update at a node. Sectors are numbered counter-clockwise from the positive $x$-axis. (a)~Existing mask $M_i$: sectors 1--4 ($144^\circ$, e.g.\ a decagon corner) are occupied. (b)~Corner mask $A$ of an incoming pentagon corner ($108^\circ$), covering sectors 5--7. (c)~Since $M_i$ and $A$ share no sector, condition~\eqref{eq:compat} holds and the masks are added; the number of free sectors $S_i$ drops from 6 to 3.}\label{fig:mask}
+\end{figure}
+
+The smallest girih corner is $72^\circ$, i.e.\ two sectors. This gives a simple but useful obstruction.
+
+\begin{proposition}\label{prop:one}
+A node with exactly one free sector can never be closed by girih tiles. Conversely, any run of $g\ge 2$ consecutive free sectors can be split into corner sizes from $\{2,3,4\}$, so no other run length is excluded by angle counting alone.
+\end{proposition}
+\begin{proof}
+A single sector spans only $36^\circ$, whereas the smallest interior angle coefficient of any girih tile is $2$ ($72^\circ$; Table~\ref{tab:coeff}). Every corner therefore covers at least two sectors, so any corner placed in a single free sector would overlap an adjacent tile, which a tiling of the plane does not allow. No corner can fill a single free sector. For the converse, a run of $g\ge 2$ free sectors splits into $q$ corners of size $2$ if $g=2q$ with $q\ge 1$, and into one corner of size $3$ and $q$ corners of size $2$ if $g=2q+3$ with $q\ge 0$.
+\end{proof}
+
+Whether a run of $g\ge 2$ sectors can actually be filled also depends on the positions of the surrounding tiles; Proposition~\ref{prop:one} only rules out the case $g=1$. The generator uses it to reject placements that would create such a node (Section~\ref{sec:algo}).
+
+\subsection{Vertex configurations}\label{sec:vertex}
+
+The sector masks also make it possible to list \emph{every} way in which girih tiles can surround a vertex.
+
+\begin{definition}[Vertex configuration]
+A \emph{vertex configuration} is a set of girih tiles that share a vertex $p$, are placed edge to edge around $p$, together cover the full angle at $p$, and have pairwise disjoint interiors. Two configurations are equivalent if a rotation, or a rotation followed by a reflection, about $p$ maps one onto the other.
+\end{definition}
+
+By Lemma~\ref{lem:dir}, a tile corner at $p$ is fixed by three choices: the tile type, which of its corners lies at $p$, and the direction $36^\circ s$ of its first edge. For each direction there are exactly ten geometrically distinct corners: one each from the decagon and the pentagon, two from the rhombus ($72^\circ$ and $108^\circ$), and three each from the elongated hexagon and the bowtie (their $144^\circ$ and $72^\circ$ corners respectively come in mirror-image pairs). A configuration is therefore found by a finite search: start at sector~1, choose a corner that begins there, check that the new tile does not overlap the tiles already chosen, move to the next free sector, and repeat until all ten sectors are covered.
+
+\begin{proposition}[Vertex configurations]\label{prop:vertex}
+Girih tiles can meet at a vertex in exactly 478 distinct ways up to rotation, and in exactly 269 distinct ways up to rotation and reflection. Their corner angles follow all eight cyclic sequences that split $360^\circ$ into parts of $72^\circ$, $108^\circ$, $144^\circ$ and $216^\circ$ (Table~\ref{tab:vtypes}).
+\end{proposition}
+\begin{proof}
+By Lemma~\ref{lem:dir}, each corner placed at the vertex is fixed by its tile, the corner of that tile, and the direction of its first edge, which gives ten distinct corners per direction, and each corner occupies a fixed number of the ten sectors. Filling the ten sectors with these corners by recursion, and counting only the number of sectors each corner covers, gives 2\,374 sequences of corners. Next, the actual tile polygons are intersected, and every sequence in which two tiles overlap is rejected. Only the bowtie can cause this, since it is the only non-convex tile and its wings can leave the wedge of its own corner. This leaves 1\,959 configurations whose first corner starts at sector~1. Because the search always starts a corner at sector~1, a configuration with $k$ corners is found $k$ times (fewer if it is itself symmetric), which is why the number falls by a factor of about four and not ten when turned copies are merged: the ten rotations reduce 1\,959 to 478 classes, and reflections then reduce 478 to 269. The 269 split into eight classes by corner angles (Table~\ref{tab:vtypes}); a class is large when its corners can come from many tiles, as for five $72^\circ$ corners, and small when they cannot, as for $144^\circ$--$216^\circ$, where only the bowtie supplies the $216^\circ$ corner. Our implementation (\texttt{prop2.py} and \texttt{vertex\_\allowbreak configurations.py}) carries out this search exhaustively. A second, independent implementation, with a different overlap test (point sampling instead of polygon intersection) and a different canonical form (cyclic sequences of corner labels instead of vertex sets), gives the same counts.
+\end{proof}
+
+\begin{remark}
+Proposition~\ref{prop:vertex} is a local statement: each configuration is a valid neighbourhood of one vertex, but we have not shown that every one of them occurs in a tiling of the whole plane. The 140 configurations that the generator produces (Section~\ref{sec:coverage}) do occur in large tilings. The proposition is computer-assisted, as is usual for enumerations of this kind.
+\end{remark}
+
+\section{Generation algorithm}\label{sec:algo}
+
+The generator is written in Python and is released under the MIT licence (Section~\ref{sec:code}). This section describes version~2 of the code, which was developed after the regional exhibition; differences from version~1 are noted where relevant. Version~2.1, released with this preprint, adds the exact strapwork lengths of Section~\ref{sec:strap}, an optional exact overlap test (Section~\ref{sec:discussion}) and the reproducibility scripts. With its default settings it places exactly the same tiles as version~2 for the same random seed, so all results in Section~\ref{sec:results} hold for both versions.
+
+\subsection{Data structures and units}
+
+The generator stores a list of \emph{points} and a list of \emph{tiles}. Each point holds its coordinates and its sector mask $M_i$. Each tile holds its type, the indices of its corner points, the edge from which it was traced (its \emph{offset}), its side length, its orientation, and the corner mask it contributes at each of its points. The user specifies the canvas and the side length $L$ in millimetres; internally, lengths are converted to pixels at 96\,dpi ($1\,\text{mm}=96/25.4\approx3.78$\,px), so all exported files carry true physical dimensions.
+
+A tile is traced as a closed walk: starting at a point $(x,y)$ in direction $\alpha$ (a multiple of $36^\circ$), the walk advances by $L$ and turns by the exterior angle $36^\circ(5-a_{t,j})$ at each vertex, exactly as in the proof of Lemma~\ref{lem:dir}. At every vertex it reached, the walk computes the corner mask of the tile at that vertex and tries to add the vertex to the point list.
+
+\subsection{Vertex merging and mask test}
+
+The same geometric vertex reached along two different paths differs by a small floating-point error. A candidate vertex $q$ is therefore merged with an existing point $p_i$ if
+\begin{equation}\label{eq:merge}
+  |x_{p_i}-x_q| < \eps L \quad\text{and}\quad |y_{p_i}-y_q| < \eps L, \qquad \eps = 0.1,
+\end{equation}
+that is, $\|p_i-q\|_\infty < 0.1\,L$. (Version~1 used $\eps=10^{-6}$.) The smallest distance between two distinct vertices that we found in any valid placement is $0.146\,L$ (Section~\ref{sec:discussion}), so in practice this tolerance does not merge genuinely different vertices. A merge is accepted only if
+\begin{enumerate}
+  \item the corner mask is compatible with the existing mask, condition~\eqref{eq:compat}, and
+  \item after the merge the point does not have exactly one free sector.
+\end{enumerate}
+The second rule implements Proposition~\ref{prop:one}: a vertex with a single free $36^\circ$ sector could never be closed, so such placements are rejected immediately. If any vertex of the tile is rejected, all mask changes made by the tile are undone.
+
+\subsection{Overlap test}\label{sec:overlap}
+
+The mask test only checks the angular neighbourhood of shared vertices; it does not detect a tile that overlaps another tile without sharing a vertex with it. By default the generator therefore applies a \emph{vertex-separation test}: every vertex newly created by the tile must satisfy
+\begin{equation}\label{eq:sep}
+  \|v-p_j\|_2 \;\ge\; (1-\eps)\,L = 0.9\,L
+\end{equation}
+for every existing point $p_j$ that was not created by the same tile. Vertices of the tile that were merged into existing points are therefore also tested against. The rationale is that within a tile, two distinct vertices are at least one side length apart---Table~\ref{tab:mindist} shows that this holds for every tile except the bowtie, whose two reflex vertices are only $0.382\,L$ apart. Between different tiles it does not always hold (Section~\ref{sec:discussion}). Section~\ref{sec:results} reports how well this test works in practice, and Section~\ref{sec:discussion} discusses its limits and an exact alternative.
+
+\begin{table}[ht]
+\centering
+\caption{Smallest distance between two vertices of the same tile, in units of $L$ (computed from Table~\ref{tab:coeff}).}\label{tab:mindist}
+\begin{tabular}{lccccc}
+\toprule
+& Decagon & Pentagon & Rhombus & Elongated hexagon & Bowtie\\
+\midrule
+Min.\ vertex distance & 1.000 & 1.000 & 1.000 & 1.000 & 0.382\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Slot filling}
+
+To grow the pattern at a point $p$, the generator looks for the first run of consecutive free sectors that follows an occupied sector. Let $n$ be the length of this run (a ``slot'' of $36^\circ n$). Runs with $n<2$ or $n>8$ are skipped. Otherwise the slot is filled by recursively splitting $n$ into corner sizes and choosing, at random, a tile and orientation that provides each corner (Table~\ref{tab:slot}). For example, a slot of $n=5$ is split into $2+3$ or $3+2$ with equal probability, and $n=8$ is split in one of ten ways such as $4+4$, $2+6$ or $2+2+2+2$. Each tile is placed with the tests of \eqref{eq:merge}--\eqref{eq:sep}; if a test fails, the tile is not placed and the next attempt can choose differently. Because the choices are random, the user can fix the random seed to make a run reproducible.
+
+\begin{table}[ht]
+\centering
+\caption{How a slot of $n$ free sectors is filled.}\label{tab:slot}
+\begin{tabular}{cp{0.78\textwidth}}
+\toprule
+$n$ & Options (chosen at random)\\
+\midrule
+2 & a $72^\circ$ corner of an elongated hexagon (2 orientations), bowtie (2 orientations) or rhombus\\
+3 & a $108^\circ$ corner of a rhombus or a pentagon\\
+4 & a $144^\circ$ corner of a decagon or an elongated hexagon (2 orientations); or split $2+2$\\
+5 & split $2+3$ or $3+2$\\
+6 & the $216^\circ$ corner of a bowtie; or split $2+2+2$, $3+3$, $2+4$, $4+2$\\
+7 & split $2+2+3$, $2+3+2$, $3+2+2$, $3+4$, $4+3$\\
+8 & ten splits into parts from $\{2,3,4,6\}$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Frontier selection strategies}
+
+At each step the generator chooses an \emph{active} point that lies inside the canvas and still has free sectors, and calls the slot-filling routine there up to $R$ times (the retry limit). Three strategies are implemented:
+\begin{description}[leftmargin=1.2cm,style=nextline]
+  \item[Gen-1 (sequential).] Points are visited once each, in the order in which they were created.
+  \item[Gen-2 (radial).] Points are kept sorted by their distance to the centre of the design, and the closest point inside the canvas is chosen. A point at which no tile could be placed is removed from the list. The pattern therefore grows outward in rings.
+  \item[Gen-3 (queue).] All points with a partially filled mask ($0<\sum_k m_{i,k}<10$) are put in a first-in-first-out queue. Each point is taken from the front of the queue once; if tiles are placed, the newly created points are added to the back. This is a breadth-first growth of the frontier.
+\end{description}
+The command-line program uses Gen-3. The run ends when the queue (or point list) is exhausted or when the iteration limit $T$ is reached, so the generator always terminates after at most $T\cdot R$ slot-filling attempts. It does \emph{not} guarantee that every point becomes closed (Section~\ref{sec:discussion}).
+
+\subsection{Symmetric designs}
+
+In symmetry mode $\mathrm{C}_5$ or $\mathrm{C}_{10}$, the seed is a single decagon centred at the origin. Every subsequent placement is replicated over its rotation orbit, i.e.\ the same tile is placed at the positions obtained by rotating it by multiples of $72^\circ$ ($\mathrm{C}_5$) or $36^\circ$ ($\mathrm{C}_{10}$) about the centre. The orbit is placed as a unit: if any copy fails a test, all copies are removed. The resulting design therefore has exact five- or ten-fold rotational symmetry. Because the rotations are multiples of $36^\circ$, the rotated tiles still satisfy Lemma~\ref{lem:dir}.
+
+\subsection{Main loop and outputs}
+
+Algorithm~\ref{alg:main} summarises the main loop and Algorithm~\ref{alg:place} the placement of a single tile; Figure~\ref{fig:flow} shows the main loop as a flowchart. A design can be saved and later reloaded to continue growing it (option \texttt{-{}-continue}), possibly on a larger canvas; a design loaded without this option is only re-exported. Each run writes six files: \texttt{design.json} (points, masks and tiles), \texttt{design.dxf} (tile outlines and strapwork on separate layers), \texttt{design\_engrave.dxf} (Section~\ref{sec:strap}), SVG and PNG previews, and a text summary with the tile counts.
+
+\begin{algorithm}[ht]
+\caption{Main loop (Gen-3, as used by the command-line program)}\label{alg:main}
+\KwIn{canvas $W\times H$ and side $L$ (mm), iteration limit $T$, retry limit $R$, symmetry mode, random seed, optional stored design}
+\KwOut{\texttt{design.json}, DXF, engraving DXF, SVG, PNG and a text summary}
+convert all lengths from mm to px\;
+\eIf{a stored design is given}{load points, masks and tiles from \texttt{design.json}\;}{\PlaceTile{decagon centred at the origin}\;}
+$Q\leftarrow$ all points $p$ with $0<\sum_k m_{p,k}<10$, in creation order\;
+$t\leftarrow 0$\;
+\While{$Q\neq\emptyset$ \textbf{and} $t<T$}{
+  $p\leftarrow$ remove the first point of $Q$\;
+  $t\leftarrow t+1$\;
+  \lIf{$p$ lies outside the canvas}{\textbf{continue}}
+  \For(\tcp*[f]{always $R$ attempts}){$r\leftarrow 1$ \KwTo $R$}{
+    $n\leftarrow$ length of the first run of free sectors at $p$ that follows an occupied sector\;
+    \If{$2\le n\le 8$}{
+      split $n$ at random into corner sizes and pick a tile and orientation for each corner (Table~\ref{tab:slot})\;
+      call \PlaceTile for each of these tiles\;
+    }
+  }
+  append the points created while processing $p$ to the end of $Q$\;
+}
+render the strapwork (Section~\ref{sec:strap}) and export all files\;
+\end{algorithm}
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=0.8\textwidth]{fig/fig3_flowchart.pdf}
+\caption{Flowchart of the generator, based on the authors' diagram. Dashed boxes are used only in symmetry mode. ``Placement has collision?'' stands for all tests of Algorithm~\ref{alg:place}; the retry loop always runs $R$ times per point.}\label{fig:flow}
+\end{figure}
+
+\begin{algorithm}[ht]
+\caption{\textsc{PlaceTile}: placing one tile, together with its symmetric copies}\label{alg:place}
+\KwIn{tile type, starting vertex, starting direction (a multiple of $36^\circ$)}
+\KwOut{the tile and its copies are committed, or the state is left unchanged}
+$\mathcal{O}\leftarrow$ the tile and its rotated copies ($72^\circ$ steps for $\mathrm{C}_5$, $36^\circ$ steps for $\mathrm{C}_{10}$, only the tile itself otherwise)\;
+\ForEach{tile $\tau\in\mathcal{O}$}{
+  \ForEach{vertex $v$ of $\tau$ (traced as in Lemma~\ref{lem:dir})}{
+    $A\leftarrow$ corner mask of $\tau$ at $v$\;
+    \eIf{an existing point $p_i$ satisfies \eqref{eq:merge}}{
+      \lIf{$A$ is incompatible with $M_i$ by \eqref{eq:compat}, or $M_i+A$ would leave exactly one free sector}{\textbf{goto} reject}
+      $M_i\leftarrow M_i+A$\;
+    }{create a new point at $v$ with mask $A$\;}
+  }
+  \lIf{the overlap test fails for $\tau$ (Eq.~\eqref{eq:sep} by default)}{\textbf{goto} reject}
+}
+commit all tiles of $\mathcal{O}$; \Return\;
+\textbf{reject:} undo all mask changes and remove all points and tiles created for $\mathcal{O}$\;
+\end{algorithm}
+
+\subsection{Command-line options}
+
+Table~\ref{tab:cli} lists the options of the command-line program.
+
+\begin{table}[ht]
+\centering
+\caption{Options of the command-line program.}\label{tab:cli}
+\begin{tabular}{lll}
+\toprule
+Option & Default & Meaning\\
+\midrule
+\texttt{-{}-width}, \texttt{-{}-height} & --- & canvas size (mm)\\
+\texttt{-{}-side} & --- & tile side length $L$ (mm)\\
+\texttt{-{}-iterations} & 400 & iteration limit $T$\\
+\texttt{-{}-retries} & 10 & retry limit $R$ per point\\
+\texttt{-{}-seed} & none & random seed, for reproducible runs\\
+\texttt{-{}-symmetry} & none & \texttt{none}, \texttt{c5} or \texttt{c10}\\
+\texttt{-{}-overlap} & separation & \texttt{separation} (Eq.~\eqref{eq:sep}) or \texttt{exact} (v2.1)\\
+\texttt{-{}-load}, \texttt{-{}-continue} & --- & reload a stored design and keep growing it\\
+\texttt{-{}-output} & auto & output folder\\
+\texttt{-{}-groove} & 1.5 & groove width (mm) in the engraving DXF\\
+\texttt{-{}-preview} & full & \texttt{full} (tiles + strapwork) or \texttt{strapwork}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Strapwork rendering}\label{sec:strap}
+
+The interlaced lines (strapwork) visible on historical monuments are not the tile edges but decoration lines drawn on each tile \citep{lu2007}. On every edge, two decoration lines cross at the edge midpoint at $72^\circ$ and $108^\circ$ to each other \citep{lu2007}, so each makes $54^\circ$ with the edge. For edge $k$ of a tile, with endpoints $p_1,p_2$ and unit direction $u$, the renderer therefore computes the midpoint $m=\tfrac12(p_1+p_2)$ and draws two straight segments into the tile:
+\begin{equation}\label{eq:strap}
+  s_1 = \bigl[m,\; m+\delta^{(1)}_{t,k} L\,R(54^\circ)\,u\bigr],\qquad
+  s_2 = \bigl[m,\; m+\delta^{(2)}_{t,k} L\,R(126^\circ)\,u\bigr],
+\end{equation}
+where $R(\theta)$ is the rotation by $\theta$ and
+the length factors $\delta$ depend on the tile type $t$ and the edge $k$. A segment must end exactly where it meets its partner segment from another edge of the same tile. Because neighbouring tiles share an edge and therefore its midpoint, the segments of adjacent tiles then join there, and the strapwork forms one connected network across the pattern (Figure~\ref{fig:strap}).
+
+\begin{proposition}[Exact strapwork lengths]\label{prop:strap}
+With the decoration of \citet{lu2007}, every strapwork segment has one of five lengths:
+\begin{gather*}
+\tfrac12\sin36^\circ\,L \approx 0.2939\,L,\qquad
+\frac{\sin36^\circ}{\varphi}\,L \approx 0.3633\,L,\qquad
+\frac{L}{4\sin36^\circ} \approx 0.4253\,L,\\
+\sin36^\circ\,L \approx 0.5878\,L,\qquad
+\cos18^\circ\,L \approx 0.9511\,L,
+\end{gather*}
+where $\varphi=(1+\sqrt5)/2$. The decagon uses only $\cos18^\circ$, the pentagon only $1/(4\sin36^\circ)$; the elongated hexagon, rhombus and bowtie combine $\tfrac12\sin36^\circ$ with $\sin36^\circ$, $1/(4\sin36^\circ)$ and $\sin36^\circ/\varphi$ respectively.
+\end{proposition}
+\begin{proof}
+Every pair of partner segments is mirror-symmetric about an axis of the tile, so all five lengths follow from one triangle.
+
+\begin{lemma}[Symmetric meeting point]\label{lem:meet}
+Let two segments be mirror images under a reflection with axis $\ell$, and let $P\in\ell$. If one segment starts at $M$ with $|PM|=d$, the angle between $PM$ and $\ell$ at $P$ is $\alpha$, and the angle between $MP$ and the segment at $M$ is $\beta$, then the segments meet at a point $X\in\ell$ with
+\begin{equation}\label{eq:sines}
+  |MX| = d\,\frac{\sin\alpha}{\sin(\alpha+\beta)} .
+\end{equation}
+\end{lemma}
+\noindent The reflection swaps the two segments, so they meet on $\ell$. In the triangle $PMX$ the angles at $P$ and $M$ are $\alpha$ and $\beta$, so the angle at $X$ is $180^\circ-\alpha-\beta$, and the law of sines gives \eqref{eq:sines}. In every case below, $\beta$ follows from the $54^\circ$ rule of the decoration.
+
+\emph{Corners.} Take $P$ to be a corner with interior angle $\theta$: $d=L/2$, $\alpha=\theta/2$ and $\beta=54^\circ$, so $|MX|=\tfrac L2\sin(\theta/2)/\sin(54^\circ+\theta/2)$. For $\theta=72^\circ$ this gives $\tfrac12\sin36^\circ L$: the two segments lie on the chord joining the two midpoints, and each covers half of it. For $\theta=108^\circ$ it gives $L/(4\sin36^\circ)$, and for $\theta=144^\circ$ it gives $\sin36^\circ L$. This covers every segment of the pentagon, rhombus and elongated hexagon, and the $72^\circ$ corners of the bowtie.
+
+\emph{Decagon.} Let $O$ be the centre and $M_0,M_1,M_2$ the midpoints of three consecutive edges. The segment from $M_0$ meets the segment from $M_2$, and the reflection in the line $OM_1$ swaps them. Take $P=O$: $d$ is the apothem $r=L/(2\tan18^\circ)$, and adjacent midpoints are $36^\circ$ apart as seen from $O$, so $\alpha=36^\circ$. The radius $OM_0$ is perpendicular to its edge and the segment leaves the edge at $54^\circ$, so $\beta=90^\circ-54^\circ=36^\circ$. The triangle $OM_0X$ is therefore isosceles with $|M_0X|=|OX|$, and
+\[
+  |M_0X| = \frac{r\sin36^\circ}{\sin72^\circ} = \frac{r}{2\cos36^\circ} = \frac{L}{4\tan18^\circ\cos36^\circ} = \cos18^\circ L,
+\]
+using $4\sin18^\circ\cos36^\circ=1$.
+
+\emph{Bowtie, reflex side.} Let $V_1V_2$ be an edge of the bowtie between two $72^\circ$ corners, and extend its two neighbouring edges past the reflex corners until they meet at $A$. The triangle $AV_1V_2$ has angles $72^\circ$ at $V_1$ and $V_2$, so it is a golden triangle with apex angle $36^\circ$ and legs $\varphi L$. Take $P=A$: $d=(\varphi-\tfrac12)L$, $\alpha=18^\circ$ and $\beta=54^\circ$, so
+\[
+  |MX| = \Bigl(\varphi-\tfrac12\Bigr)\frac{\sin18^\circ}{\sin72^\circ}\,L = \frac{\sin36^\circ}{\varphi}\,L,
+\]
+using $\sin18^\circ=1/(2\varphi)$, $\cos36^\circ=\varphi/2$ and $\varphi^2=\varphi+1$.
+
+The script \texttt{strapwork\_check.py} confirms all five closed forms against the numerical intersections to within $10^{-15}L$.
+\end{proof}
+
+Version~2 of the code used one rounded length per tile (0.96, 0.61, 0.38, 0.44 and 0.44). With these values, segments overshot their meeting points by up to $0.022\,L$, and at $72^\circ$ corners the two segments on each chord overlapped as duplicates. Version~2.1 uses the exact per-edge lengths of Proposition~\ref{prop:strap}. In nine test designs with 18\,760 segments, every segment end meets its partner to within $6\times10^{-5}L$ (floating-point drift of the vertex coordinates), and no segment leaves its tile. At the scale of the exhibition panel the differences of version~2 were smaller than the 1.5\,mm groove width.
+
+For fabrication, the engraving DXF converts the strapwork into closed outlines: every segment is thickened by half the groove width on each side (flat caps and mitred joins), all thickened segments are merged into one region, and the outer and inner boundaries of this region are written to separate DXF layers. The result can be cut or engraved directly with a CNC router or laser cutter.
+
+\section{Results}\label{sec:results}
+
+\subsection{Generated designs}
+
+Figure~\ref{fig:designs} shows three designs produced with version~2 and rendered with the exact strapwork of version~2.1, and Table~\ref{tab:designs} gives their statistics as written by the program. All three use $L=25$\,mm on a canvas of about $70\times70$\,cm. Ten-pointed rosettes---a decagon surrounded by elongated hexagons and rhombi, or by pentagons---appear throughout, and all edges lie in the ten directions of Lemma~\ref{lem:dir}. Figure~\ref{fig:v1} shows outputs of version~1 for comparison.
+
+\begin{figure}[ht]
+\centering
+\begin{subfigure}[t]{0.32\textwidth}\centering\includegraphics[width=\textwidth]{fig/fig4a.jpg}\caption{$\mathrm{C}_{10}$ design (A).}\end{subfigure}\hfill
+\begin{subfigure}[t]{0.32\textwidth}\centering\includegraphics[width=\textwidth]{fig/fig4b.jpg}\caption{$\mathrm{C}_5$ design (B).}\end{subfigure}\hfill
+\begin{subfigure}[t]{0.32\textwidth}\centering\includegraphics[width=\textwidth]{fig/fig4c.jpg}\caption{$\mathrm{C}_{10}$ design (C), strapwork only.}\end{subfigure}
+\caption{Designs generated with version~2 ($L=25$\,mm), rendered with the exact strapwork of version~2.1. Tiles are coloured by type: decagon blue, pentagon yellow, rhombus purple, elongated hexagon green, bowtie red. Thin lines on the tiles are the strapwork.}\label{fig:designs}
+\end{figure}
+
+\begin{table}[ht]
+\centering
+\caption{Statistics of the designs in Figure~\ref{fig:designs} and of the exhibition panel in Figure~\ref{fig:panel}, as reported by the program.}\label{tab:designs}
+\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llccrrrrrrr}
+\toprule
+Design & Sym. & Canvas (mm) & $L$ (mm) & Vertices & Tiles & Dec. & El.\ hex. & Pent. & Bowtie & Rhomb.\\
+\midrule
+A & $\mathrm{C}_{10}$ & $710\times710$ & 25 & 530 & 301 & 21 & 80 & 10 & 0 & 190\\
+B & $\mathrm{C}_{5}$ & $700\times700$ & 25 & 540 & 296 & 11 & 120 & 5 & 20 & 140\\
+C & $\mathrm{C}_{10}$ & $700\times700$ & 25 & 520 & 291 & 11 & 90 & 50 & 20 & 120\\
+Panel & $\mathrm{C}_{10}$ & $215\times85$ & 8 & 570 & 321 & 1 & 110 & 40 & 20 & 150\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Physical scale and an exhibition panel}
+
+Because the program works in millimetres, its output can be fabricated directly. For example, with $L=25.00$\,mm the seed rosette (a decagon and its ring of pentagons) measures $146.35\times153.88$\,mm. Figure~\ref{fig:panel} shows a $215\times85$\,mm $\mathrm{C}_{10}$ panel with $L=8$\,mm (Table~\ref{tab:designs}), which was assembled into a CAD (SolidWorks) model of an exhibition wall and produced with a 3D printer.
+
+\begin{figure}[ht]
+\centering
+\begin{subfigure}[b]{0.28\textwidth}\centering\includegraphics[width=\textwidth]{fig/fig5a.jpg}\caption{Version 1, run 1.}\end{subfigure}\hfill
+\begin{subfigure}[b]{0.28\textwidth}\centering\includegraphics[width=\textwidth]{fig/fig5b.jpg}\caption{Version 1, run 2.}\end{subfigure}\hfill
+\begin{subfigure}[b]{0.28\textwidth}\centering\includegraphics[width=\textwidth]{fig/fig5c.jpg}\caption{Version 1, detail.}\end{subfigure}
+\caption{Outputs of version~1 (before the regional exhibition). The white regions in (a) and (b) are gaps that the generator could not close.}\label{fig:v1}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.62\textwidth]{fig/fig6_strapwork.jpg}
+\caption{Detail of a strapwork network produced by the rendering step of Section~\ref{sec:strap} (design C, exact lengths).}\label{fig:strap}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.7\textwidth]{fig/fig7_panel.jpg}
+\caption{Design of the 3D-printed exhibition panel: $215\times85$\,mm, $L=8$\,mm, $\mathrm{C}_{10}$ symmetry, 321 tiles, with strapwork (red) as printed (version~2).}\label{fig:panel}
+\end{figure}
+
+\subsection{Continuing a stored design}
+
+A stored design can be reloaded and grown further, either on the same canvas or on a larger one, and a second layer of pattern can be added on top of existing reference points (Figure~\ref{fig:cont}).
+
+\begin{figure}[ht]
+\centering
+\begin{subfigure}[b]{0.34\textwidth}\centering\includegraphics[width=\textwidth]{fig/fig8a.jpg}\caption{Stored design with strapwork.}\end{subfigure}\hspace{0.05\textwidth}
+\begin{subfigure}[b]{0.34\textwidth}\centering\includegraphics[width=\textwidth]{fig/fig8b.jpg}\caption{Same design after continuation.}\end{subfigure}
+\caption{Continuation of a stored design.}\label{fig:cont}
+\end{figure}
+
+\subsection{Quantitative evaluation}
+
+To compare the strategies we ran each of them on a $400\times400$\,mm canvas with $L=25$\,mm, $R=10$ and random seeds 1--5, until the generator stopped by itself (the iteration limit was set high enough not to be reached). For each run we recorded the number of tiles and vertices, the run time, the number of bowties, and the \emph{closure rate}: the fraction of vertices lying more than $2L$ inside the canvas boundary whose mask is full. We also tested every pair of tiles for overlap with an exact polygon-intersection test, which the generator itself does not use by default. The runs used Python~3.13 on one core of a cloud Linux machine; absolute times will differ on other hardware. Table~\ref{tab:strat} shows the results.
+
+\begin{table}[ht]
+\centering
+\caption{Strategy comparison ($400\times400$\,mm, $L=25$\,mm, $R=10$; mean $\pm$ sample standard deviation over 5 seeds).}\label{tab:strat}
+\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcccccc}
+\toprule
+Strategy & Tiles & Vertices & Time (s) & Closure rate & Bowties & Overlaps\\
+\midrule
+Gen-1 (sequential) & $173.4\pm9.1$ & $346\pm9$ & $0.13\pm0.02$ & $78.8\pm8.1\%$ & 9.8 & 0\\
+Gen-2 (radial) & $191.2\pm2.2$ & $351\pm9$ & $0.06\pm0.02$ & $96.0\pm5.0\%$ & 2.6 & 0\\
+Gen-3 (queue) & $173.4\pm9.1$ & $346\pm9$ & $0.13\pm0.04$ & $78.8\pm8.1\%$ & 9.8 & 0\\
+Gen-3, $\mathrm{C}_5$ & $216\pm28$ & $433\pm13$ & $0.14\pm0.05$ & $81.7\pm13.9\%$ & 10.0 & 0\\
+Gen-3, $\mathrm{C}_{10}$ & $239\pm36$ & $464\pm17$ & $0.11\pm0.10$ & $86.3\pm20.6\%$ & 6.0 & 0\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Three observations follow. First, Gen-1 and Gen-3 produced identical layouts for every seed. This is expected: both visit points in the order in which they were created, so with the same random choices they place the same tiles. Second, the radial strategy Gen-2 closed clearly more interior vertices (96\% versus 79\%) and was about twice as fast. Third, no overlapping tiles were found in any of the 34 runs of this section, including the scaling runs below, and no vertex was left with exactly one free sector. Bowties are rare (2.6--10 per run) for the reason explained in Section~\ref{sec:discussion}.
+
+\paragraph{Run time.} With Gen-3 and canvases of 200, 400 and 700\,mm (3 seeds each), the generator produced on average 108, 341 and 932 vertices in 0.007, 0.13 and 1.35\,s, with closure rates of 100\%, 75\% and 63\%. Between the last two sizes the vertex count grows by a factor of 2.7 and the time by a factor of about 10, i.e.\ roughly quadratically. This is consistent with the implementation, in which every new vertex is compared with all existing points for merging and separation. A spatial grid with cells of size $L$ would make each comparison local and the total cost approximately linear.
+
+\subsection{Vertex configurations in the generated designs}\label{sec:coverage}
+
+Using the catalogue of Proposition~\ref{prop:vertex}, we classified every closed vertex in 80 runs (seeds 1--20 for each of Gen-2, Gen-3, Gen-3 $\mathrm{C}_5$ and Gen-3 $\mathrm{C}_{10}$, on $700\times700$\,mm canvases with $L=25$\,mm; 50\,273 closed vertices in total). Every vertex the generator produced belongs to the catalogue, which is a consistency check of both the generator and the enumeration. Together the runs use 140 of the 269 configurations (52\%): 109 with Gen-2, 132 with Gen-3, 112 with $\mathrm{C}_5$ and 93 with $\mathrm{C}_{10}$. The five most common configurations account for 44\% of all closed vertices. Table~\ref{tab:vtypes} breaks this down by corner angles. Configurations with three corners are produced almost completely, while those with five $72^\circ$ corners are mostly missing: only 23 of 85 occur, and they make up 1.3\% of the vertices. These frequencies describe the ``style'' of the generator quantitatively, in a form that can be compared directly with historical patterns (Section~\ref{sec:discussion}).
+
+\begin{table}[ht]
+\centering
+\caption{Vertex configurations by corner angles (in cyclic order): how many exist (Proposition~\ref{prop:vertex}), how many the generator produced in 80 runs, and their share of all closed vertices.}\label{tab:vtypes}
+\begin{tabular}{lccc}
+\toprule
+Corner angles & Possible & Produced & Share of closed vertices\\
+\midrule
+$144^\circ$--$216^\circ$ & 2 & 2 & 3.3\%\\
+$72^\circ$--$72^\circ$--$216^\circ$ & 9 & 4 & 1.2\%\\
+$72^\circ$--$144^\circ$--$144^\circ$ & 21 & 20 & 36.0\%\\
+$108^\circ$--$108^\circ$--$144^\circ$ & 7 & 7 & 27.0\%\\
+$72^\circ$--$72^\circ$--$72^\circ$--$144^\circ$ & 88 & 48 & 13.8\%\\
+$72^\circ$--$72^\circ$--$108^\circ$--$108^\circ$ & 33 & 21 & 10.0\%\\
+$72^\circ$--$108^\circ$--$72^\circ$--$108^\circ$ & 24 & 15 & 7.4\%\\
+$72^\circ$--$72^\circ$--$72^\circ$--$72^\circ$--$72^\circ$ & 85 & 23 & 1.3\%\\
+\midrule
+Total & 269 & 140 & 100\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Discussion and limitations}\label{sec:discussion}
+
+\paragraph{Gaps.} Although no single-sector dead ends occur, the generator does not close every interior vertex, and the closure rate decreases as the canvas grows (Table~\ref{tab:strat} and the run-time results). To find out why, we examined every vertex that was still open at the end of 12 runs (seeds 1--3 of Gen-3, Gen-2 and Gen-3 $\mathrm{C}_{10}$ at 400\,mm and of Gen-3 at 700\,mm; 812 open interior vertices in total). At each of them we tried, deterministically, every tile corner that fits its first free run, using the generator's own tests. \emph{None} of the 812 vertices accepted a tile. Visiting open points again, with more retries, therefore cannot close them: they are dead ends.
+
+At 38--72\% of these vertices (depending on the strategy), however, a tile could be placed under an exact test (no overlap, no T-junction, compatible masks). There it is the vertex-separation test~\eqref{eq:sep} that rejects the tile. The rejected tiles would bring a new vertex as close as $0.146\,L$, $0.236\,L$, $0.382\,L$ or $0.618\,L$ to an existing vertex of a \emph{different} tile---the powers $\varphi^{-4},\dots,\varphi^{-1}$ of the golden ratio. The assumption behind \eqref{eq:sep}, that distinct vertices are about one side length apart, therefore holds within each tile except the bowtie, but not between different tiles.
+
+Replacing \eqref{eq:sep} by the exact test does not solve the problem (Table~\ref{tab:exact}). It allows four to seventeen times as many bowties, but it \emph{lowers} the closure rate, from 78.8\% to 67.0\% for Gen-3 and from 96.0\% to 88.5\% for Gen-2, because the extra freedom also creates more dead ends. The gaps are therefore caused by earlier random choices that leave no valid completion. Closing them requires backtracking (removing and replacing tiles) or look-ahead, not revisiting. The radial strategy suffers least, presumably because it grows the pattern compactly.
+
+\begin{table}[ht]
+\centering
+\caption{Default vertex-separation test versus the exact overlap test of version~2.1 ($400\times400$\,mm, $L=25$\,mm, $R=10$, seeds 1--5; no overlapping tiles in any run).}\label{tab:exact}
+\begin{tabular}{llccc}
+\toprule
+Strategy & Overlap test & Closure rate & Bowties per run & Time (s)\\
+\midrule
+Gen-3 (queue) & separation \eqref{eq:sep} & $78.8\pm8.1\%$ & 9.8 & 0.13\\
+Gen-3 (queue) & exact & $67.0\pm8.0\%$ & 38.8 & 0.33\\
+Gen-2 (radial) & separation \eqref{eq:sep} & $96.0\pm5.0\%$ & 2.6 & 0.06\\
+Gen-2 (radial) & exact & $88.5\pm5.2\%$ & 44.8 & 0.18\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Overlap detection.} The vertex-separation test~\eqref{eq:sep} is a heuristic, not a proof of non-overlap. In our tests it produced no overlapping tiles, but we have not shown that this holds in general. It is also stricter than necessary. Since the two reflex vertices of a bowtie are only $0.382\,L$ apart (Table~\ref{tab:mindist}), a bowtie can be placed only if these two vertices are either both new or both already present. In particular, filling a 6-sector slot with the $216^\circ$ corner of a bowtie (Table~\ref{tab:slot}) is rejected unless the second reflex vertex already exists, which is why bowties are rare in the generated designs (design A contains none). Version~2.1 therefore also provides an exact test (option \texttt{-{}-overlap exact}): the new tile is intersected with nearby tiles, found through a spatial grid, and rejected if the intersection has positive area or if a vertex of one tile lies inside an edge of another. Table~\ref{tab:exact} shows the trade-off: the exact test allows all bowtie placements, while the heuristic gives better-closed designs.
+
+\paragraph{Comparison with historical patterns.} We compared the generated layouts with three compositions that \citet{lu2007} reconstructed with the five tiles: the ink drawing on panel 28 of the Topkap{\i} Scroll \citep{necipoglu1995}, the periodic pattern of the Seljuk Mama Hatun Mausoleum in Tercan, and the decagonal panels of the Gunbad-i Kabud tower in Maragha. The generator produces the same local configurations, such as the decagon rosette and bowtie--hexagon bands, but this comparison is visual. Because tiles are chosen at random, the generator does not reproduce a particular historical panel unless it is guided by that panel's layout. The vertex catalogue of Section~\ref{sec:vertex} makes a quantitative comparison possible: the vertices of a reconstructed historical panel can be classified in the same way and their frequencies compared with Table~\ref{tab:vtypes}. This requires digitised reconstructions of the panels, which we leave to future work.
+
+\paragraph{Scope.} The model is limited to the five classical girih tiles and to the plane. Patterns built on other angular systems (8- or 12-fold designs), rarer regional tile types, and patterns on domes, vaults or muqarnas are outside the scope of this study.
+
+\section{Conclusion and future work}
+
+We have expressed the geometry of girih tilings as a small set of verifiable rules: all vertex angles are multiples of $36^\circ$, all edges lie in ten directions, the neighbourhood of each vertex can be stored exactly as a 10-bit sector mask, and a vertex with a single free sector can never be closed. The same representation shows that girih tiles can meet at a vertex in exactly 269 ways, and it yields exact closed-form lengths for the strapwork. On this basis we built an open-source generator that grows girih tilings with random slot filling, supports five- and ten-fold symmetry, renders strapwork, and exports files in millimetres for CNC or laser fabrication. In our tests it produced no overlapping tiles, the radial strategy closed 96\% of interior vertices, and a $70\times70$\,cm design with about 300 tiles is generated in seconds. The designs use 140 of the 269 vertex types, and the remaining gaps are dead ends left by earlier random choices.
+
+Future work includes (i)~backtracking or look-ahead to close the remaining gaps, (ii)~replacing the uniform random choices of the iterative main loop (which point to extend, how to split a run of free sectors, which tile to place) with a learned policy, for example one trained by reinforcement learning to avoid dead ends or to reproduce the vertex-type frequencies of historical panels, while the mask and overlap tests still guarantee valid output, (iii)~a quantitative comparison with historical patterns through their vertex-type frequencies, (iv)~determining which of the 269 vertex configurations occur in tilings of the whole plane, (v)~a spatial index to make generation linear in the pattern size, (vi)~additional tile types and angular systems, (vii)~mapping patterns onto curved surfaces, and (viii)~a plug-in for CAD platforms.
+
+\section*{Acknowledgements}
+This work received third place nationally in the T\"{U}B\.{I}TAK 2204-A High School Students Research Projects Competition (Mathematics, Cultural Heritage theme). We thank Dr.\ Bahad{\i}r U\u{g}ur, Mathematics Teacher, for supervision and \"{O}zel \.{I}zmir Bah\c{c}e\c{s}ehir Koleji 50.\ Y{\i}l Fen ve Teknoloji Lisesi for its support. The sector-mask representation was inspired by an open-source implementation that we could no longer locate when preparing this manuscript.
+
+\section*{Code availability}\label{sec:code}
+The source code (versions 1, 2 and 2.1) and the designs shown in this paper are available under the MIT licence at \url{https://github.com/Paksu64/Girih-Tile-Generator} (release v2.1; archived DOI: \emph{to be added}). The folder \texttt{reproducibility/} contains scripts that regenerate every table and number in this paper: Tables~\ref{tab:mindist} and \ref{tab:strat}--\ref{tab:exact}, the run-time measurements, the vertex enumeration of Proposition~\ref{prop:vertex}, the gap diagnosis of Section~\ref{sec:discussion} and the strapwork check of Proposition~\ref{prop:strap}.
+
+\section*{Use of AI tools}
+AI assistance was used for translation and language editing, for drawing Figure~\ref{fig:mask}, and for writing supporting code. All content was reviewed and verified by the authors, who take full responsibility for it.
+
+\begin{thebibliography}{99}
+\setlength{\itemsep}{2pt}\small
+
+\bibitem[Abas and Salman(1994)]{abas1994}
+Syed Jan Abas and Amer Shaker Salman. \emph{Symmetries of Islamic Geometrical Patterns}. World Scientific, Singapore, 1994.
+
+\bibitem[Akbari and Bastanfard(2021)]{akbari2021}
+Elham Akbari and Azam Bastanfard. Islamic geometric algorithms: A survey. In \emph{Proceedings of the 11th International Conference on Computer Engineering and Knowledge (ICCKE)}, pages 316--321. IEEE, 2021.
+
+\bibitem[Aljamali and Banissi(2004)]{aljamali2004}
+Ahmad M. Aljamali and Ebad Banissi. Grid method classification of Islamic geometric patterns. In M.~Sarfraz, editor, \emph{Geometric Modeling: Techniques, Applications, Systems and Tools}. Springer, Dordrecht, 2004. doi: \href{https://doi.org/10.1007/978-94-017-1689-5_13}{10.1007/978-94-017-1689-5\_13}.
+
+\bibitem[Azizi Naserabad and Ghanbaran(2025)]{azizi2025}
+Ali Azizi Naserabad and Abdulhamid Ghanbaran. Computational approach in presentation a parametric method to construct hybrid girihs (hybrid Islamic geometric patterns). \emph{International Journal of Architectural Computing}, 23(1):261--288, 2025.
+
+\bibitem[Bonner(2003)]{bonner2003}
+Jay Bonner. Three traditions of self-similarity in fourteenth and fifteenth century Islamic geometric ornament. In \emph{Meeting Alhambra: ISAMA--BRIDGES Conference Proceedings}, pages 1--12, 2003.
+
+\bibitem[Cromwell(2009)]{cromwell2009}
+Peter R. Cromwell. The search for quasi-periodicity in Islamic 5-fold ornament. \emph{The Mathematical Intelligencer}, 31(1):36--56, 2009.
+
+\bibitem[Djibril and Thami(2008)]{djibril2008}
+Mohamed Ould Djibril and Rachid Oulad Haj Thami. Islamic geometrical patterns indexing and classification using discrete symmetry groups. \emph{Journal on Computing and Cultural Heritage}, 1(2):1--14, 2008. doi: \href{https://doi.org/10.1145/1434763.1434767}{10.1145/1434763.1434767}.
+
+\bibitem[Fujita(2010)]{fujita2010}
+Nobuhisa Fujita. A family of ternary decagonal tilings. In \emph{Journal of Physics: Conference Series}, volume 226, page 012021. IOP Publishing, 2010.
+
+\bibitem[Hogendijk(2012)]{hogendijk2012}
+Jan P. Hogendijk. Mathematics and geometric ornamentation in the medieval Islamic world. \emph{European Mathematical Society Newsletter}, (86):37--43, 2012.
+
+\bibitem[Jim\'enez et~al.(2001)]{jimenez2001}
+Pablo Jim\'enez, Federico Thomas, and Carme Torras. 3D collision detection: a survey. \emph{Computers \& Graphics}, 25(2):269--285, 2001.
+
+\bibitem[Lu and Steinhardt(2007)]{lu2007}
+Peter J. Lu and Paul J. Steinhardt. Decagonal and quasi-crystalline tilings in medieval Islamic architecture. \emph{Science}, 315(5815):1106--1110, 2007. doi: \href{https://doi.org/10.1126/science.1135491}{10.1126/science.1135491}.
+
+\bibitem[Necipo\u{g}lu(1995)]{necipoglu1995}
+G\"{u}lru Necipo\u{g}lu. \emph{The Topkap{\i} Scroll: Geometry and Ornament in Islamic Architecture}. Getty Center for the History of Art and the Humanities, Santa Monica, CA, 1995.
+
+\bibitem[Ponamgi et~al.(1997)]{ponamgi1997}
+Madhav K. Ponamgi, Dinesh Manocha, and Ming C. Lin. Incremental algorithms for collision detection between polygonal models. \emph{IEEE Transactions on Visualization and Computer Graphics}, 3(1):51--64, 1997. doi: \href{https://doi.org/10.1109/2945.582346}{10.1109/2945.582346}.
+
+\bibitem[Qais(2024)]{qais2024}
+Humna Qais. A case study on the influence of geometry and symbolism in Islamic art with reference of Muslim's religious beliefs. \emph{Tercio Creciente}, (26):177--191, 2024. doi: \href{https://doi.org/10.17561/rtc.26.8301}{10.17561/rtc.26.8301}.
+
+\bibitem[Ranjazmay Azari et~al.(2023)]{ranjazmay2023}
+Mohammadreza Ranjazmay Azari, Mohammadreza Bemanian, Mohammadjavad Mahdavinejad, Axel K\"{o}rner, and Jan Knippers. Application-based principles of Islamic geometric patterns; state-of-the-art, and future trends in computer science/technologies: a review. \emph{Heritage Science}, 11(1):22, 2023. doi: \href{https://doi.org/10.1186/s40494-022-00852-w}{10.1186/s40494-022-00852-w}.
+
+\bibitem[Salman(1991)]{salman1991}
+Amer Shaker Salman. \emph{Computer Graphics Studies of Islamic Geometrical Patterns and Designs}. PhD thesis, University College of North Wales, Bangor, 1991.
+
+\bibitem[Tennant(2008)]{tennant2008}
+Raymond F. Tennant. Medieval Islamic architecture, quasicrystals, and Penrose and girih tiles: questions from the classroom. In \emph{Bridges Leeuwarden: Mathematics, Music, Art, Architecture, Culture}, pages 297--304, 2008.
+
+\bibitem[Weller(2013)]{weller2013}
+Ren\'e Weller. A brief overview of collision detection. In \emph{New Geometric Data Structures for Collision Detection and Haptics}, pages 9--46. Springer, 2013.
+
+\end{thebibliography}
+
+\end{document}

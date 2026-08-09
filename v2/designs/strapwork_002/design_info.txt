@@ -1,0 +1,17 @@
+Girih Design
+========================================
+
+Canvas : 1000.0 × 435.0 mm
+Tile   : 25.0 mm side length
+Grid   : ~40.0 × 17.4 tiles
+
+Vertices : 570
+Tiles    : 231
+
+Tile breakdown
+--------------------
+  decagon            1
+  elong_hex         90
+  pentagon          20
+  bowtie            40
+  rhombus           80
