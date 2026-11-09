@@ -71,3 +71,80 @@ python main.py --load strapwork_001 --continue --iterations 300
 | Option | Default | Description |
 |---|---|---|
 | `--width`, `--height` | – | Canvas size in mm (required for new designs) |
+| --side | – | Tile edge length in mm (required for new designs) |
+| --symmetry | none | none, c5 or c10 |
+| --iterations | 400 | Maximum number of points processed |
+| --retries | 10 | Placement attempts per point |
+| --seed | random | Fix the random seed for reproducible designs |
+| --load | – | Load a saved design folder |
+| --continue | off | Keep generating from a loaded design |
+| --output | auto | Output folder name inside designs/ |
+| --groove | 1.5 | Groove width in mm for the engrave DXF |
+| --preview | full | full (tiles + strapwork) or strapwork only |
+
+### Repeat a design across a larger panel
+
+pattern_tiling.py copies an existing design and fuses the copies at their shared edges, merging vertices along every seam.
+
+bash
+# 3 × 2 grid of copies
+python pattern_tiling.py --load strapwork_001 --nx 3 --ny 2 --output big_panel
+
+# Rotational arrangement
+python pattern_tiling.py --mode rotate --load strapwork_001 --fold 10 --output medallion
+
+
+---
+
+## Output
+
+Every run writes a folder in v2/designs/:
+
+| File | Contents |
+|---|---|
+| design.json | Full design: vertices, sector masks, tiles. Can be reloaded and extended |
+| design.dxf | Tile outlines and strapwork as CAD geometry, in mm |
+| design_engrave.dxf | Strapwork buffered into closed, non-overlapping groove contours, ready for a SolidWorks extruded cut or deboss |
+| design.svg | Vector preview |
+| design.png | Raster preview |
+| design_info.txt | Canvas size, tile size and tile counts |
+
+---
+
+## Project structure
+
+
+Girih-Tile-Generator/
+├── v2/
+│   ├── main.py              # Command-line entry point
+│   ├── pattern_tiling.py    # Repeat a design across a grid or around a centre
+│   ├── requirements.txt
+│   ├── library/
+│   │   ├── tiles.py         # Module angles, strapwork proportions, Point and Tile
+│   │   ├── masks.py         # Sector-mask compatibility and merging
+│   │   ├── generator.py     # Growth algorithm and symmetry modes
+│   │   ├── renderer.py      # Matplotlib rendering
+│   │   ├── export.py        # JSON, DXF, engrave DXF, SVG and PNG export
+│   │   └── units.py         # mm ↔️ px conversion and canvas spec
+│   ├── experiments/         # Photo-to-design reconstruction (experimental)
+│   └── designs/             # Generated designs
+└── girih_3D/                # SolidWorks models of a fabricated panel
+
+
+---
+
+## Experimental: reconstruction from photos
+
+main.py --reconstruct photo.jpg attempts to recover a design.json from a photo of an existing girih panel by detecting lines and vertices, then classifying faces as girih modules. It supports tile-edge images, periodic strips (--input-mode periodic) and rotational medallions (--input-mode rotational), and is validated on synthetic images. Results on real photos aren't reliable yet.
+
+---
+
+## Paper
+
+D. Filiz, İ. Gencer, P. Aksu. Mathematical Analysis and Algorithmic Generation of Girih Patterns in Islamic Architecture: A Discrete Angular-Sector Approach. Preprint, November 2026 (DOI to be added).
+
+---
+
+## License
+
+[MIT](LICENSE) © 2025 Paksu64
