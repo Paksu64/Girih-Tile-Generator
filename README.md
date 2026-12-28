@@ -228,4 +228,4 @@ If you use this project, please cite:
 
 ## License
 
-[MIT](LICENSE) © 2025 Paksu64
+[MIT](LICENSE) © 2025 Poyraz Aksu, Deniz Filiz and İnci Gencer
