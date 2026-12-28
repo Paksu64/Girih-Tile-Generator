@@ -193,7 +193,7 @@ Girih-Tile-Generator/
 
 The paper shows that every edge of a girih tiling lies in one of ten fixed directions, so the neighbourhood of each vertex can be stored exactly as a 10-bit angular-sector mask. It enumerates the 269 ways girih tiles can meet at a vertex, gives exact closed-form lengths for the strapwork decoration, and describes the generator in this repository. In 34 test runs an exact polygon-intersection check found no overlapping tiles, and the generated designs use 140 of the 269 vertex types.
 
-The LaTeX source and PDF are in [`paper/`](paper/). Every table and number in the paper can be regenerated with the scripts in [`reproducibility/`](reproducibility/README.md):
+The LaTeX source and PDF are in [`paper/`](paper/). The code (release v2.1) is archived separately at [doi:10.5281/zenodo.25716265](https://doi.org/10.5281/zenodo.25716265). Every table and number in the paper can be regenerated with the scripts in [`reproducibility/`](reproducibility/README.md):
 
 ```bash
 python reproducibility/benchmark_strategies.py   # Tables 2, 6 and run times
