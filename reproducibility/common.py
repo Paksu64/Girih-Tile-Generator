@@ -9,6 +9,11 @@ import random
 import sys
 import time
 
+# Windows consoles and pipes may use a legacy code page that can't print "φ".
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "v2"))
 

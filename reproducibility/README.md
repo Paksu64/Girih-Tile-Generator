@@ -8,6 +8,7 @@ Install the requirements once (`pip install -r v2/requirements.txt`), then run t
 | `benchmark_strategies.py` | Table 2, Table 6 and the run-time scaling (Section 6.4) | ~10 s |
 | `benchmark_strategies.py --overlap exact` | Table 8 (separation test vs exact test) | ~15 s |
 | `vertex_configurations.py` | Section 3.3: the 269 vertex configurations, and Table 7 | ~2 min |
+| `prop2.py` | Section 3.3: the count of 269, step by step | ~5 s |
 | `gap_diagnosis.py` | Section 7: why open vertices stay open | ~10 s |
 | `strapwork_check.py` | Section 5: exact strapwork lengths and closure | ~5 s |
 

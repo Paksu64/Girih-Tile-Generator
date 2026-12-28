@@ -27,6 +27,11 @@ from types import SimpleNamespace
 
 sys.path.insert(0, os.path.dirname(__file__))
 
+# Windows consoles and pipes may use a legacy code page that can't print "✓".
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 from library.export import load_json, run_exports
 from library.tiles import Point, Tile
 from library.units import DesignSpec, mm_to_px, px_to_mm
