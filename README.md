@@ -127,6 +127,16 @@ python main.py --load strapwork_001 --continue --iterations 300
 | `--groove` | `1.5` | Groove width in mm for the engrave DXF |
 | `--preview` | `full` | `full` (tiles + strapwork) or `strapwork` only |
 
+Width, height and tile side length accept a positive finite number in millimetres
+(with or without the mm suffix). Invalid lengths are reported before generation
+or export begins.
+
+To run the physical dimension and CLI regression tests from the repository root:
+
+```bash
+python -m unittest discover -s v2/tests
+```
+
 ### Repeat a design across a larger panel
 
 `pattern_tiling.py` copies an existing design and fuses the copies at their shared edges, merging vertices along every seam.
