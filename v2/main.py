@@ -43,15 +43,25 @@ from library.tiles import Point, Tile
 from library.units import DesignSpec, mm_to_px, parse_mm
 
 
+def parse_dimension(value):
+    """Translate a malformed dimension into an argparse error."""
+    try:
+        return parse_mm(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            "expected a finite positive length in mm (e.g. 25 or 25mm)"
+        ) from exc
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="python main.py",
         description="Generate Girih Islamic geometric tilings",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--width", metavar="MM")
-    parser.add_argument("--height", metavar="MM")
-    parser.add_argument("--side", metavar="MM")
+    parser.add_argument("--width", type=parse_dimension, metavar="MM")
+    parser.add_argument("--height", type=parse_dimension, metavar="MM")
+    parser.add_argument("--side", type=parse_dimension, metavar="MM")
     parser.add_argument("--output", metavar="DIR")
     parser.add_argument("--load", metavar="DIR")
     parser.add_argument(
@@ -201,7 +211,7 @@ def parse_corners(value):
 
 
 def run_reconstruct(args, designs_dir):
-    side_mm = parse_mm(args.side) if args.side else 25.0
+    side_mm = args.side if args.side is not None else 25.0
     folder = resolve_output_folder(args.output, designs_dir) if args.output else next_design_folder(designs_dir)
     os.makedirs(folder, exist_ok=True)
 
@@ -277,9 +287,9 @@ def main():
         if args.symmetry is not None:
             gen.symmetry_mode = args.symmetry
 
-        if args.width or args.height:
-            width_mm = parse_mm(args.width) if args.width else spec.width_mm
-            height_mm = parse_mm(args.height) if args.height else spec.height_mm
+        if args.width is not None or args.height is not None:
+            width_mm = args.width if args.width is not None else spec.width_mm
+            height_mm = args.height if args.height is not None else spec.height_mm
             spec = DesignSpec(width_mm, height_mm, spec.side_mm)
             print(
                 f"New canvas: {width_mm:.0f} × {height_mm:.0f} mm "
@@ -308,7 +318,7 @@ def main():
         if missing:
             sys.exit(f"ERROR: new designs require {', '.join(missing)}")
 
-        spec = DesignSpec(parse_mm(args.width), parse_mm(args.height), parse_mm(args.side))
+        spec = DesignSpec(args.width, args.height, args.side)
 
         print(f"Canvas   : {spec.width_mm:.0f} × {spec.height_mm:.0f} mm")
         print(f"Tile     : {spec.side_mm:.1f} mm side length")

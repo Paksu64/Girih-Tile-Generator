@@ -8,6 +8,9 @@ millimetres and world units so the rest of the pipeline stays clean.
 96 dpi means 1 inch = 96 px, 1 mm = 96/25.4 ≈ 3.7795 px.
 """
 
+import math
+
+
 MM_PER_INCH = 25.4
 PX_PER_INCH = 96.0          # SVG reference pixel density
 PX_PER_MM   = PX_PER_INCH / MM_PER_INCH   # ≈ 3.7795
@@ -22,11 +25,14 @@ def px_to_mm(px: float) -> float:
 
 
 def parse_mm(value: str) -> float:
-    """Parse a string like '120mm' or '120' (bare number also treated as mm)."""
+    """Parse a positive, finite length, with an optional mm suffix."""
     v = value.strip().lower()
     if v.endswith("mm"):
-        return float(v[:-2])
-    return float(v)          # bare number → mm
+        v = v[:-2]
+    mm = float(v)
+    if not math.isfinite(mm) or mm <= 0:
+        raise ValueError("length must be a finite positive number")
+    return mm
 
 
 class DesignSpec:
@@ -38,6 +44,12 @@ class DesignSpec:
     """
 
     def __init__(self, width_mm: float, height_mm: float, side_mm: float):
+        for name, value in (
+            ("width_mm", width_mm), ("height_mm", height_mm), ("side_mm", side_mm)
+        ):
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be a finite positive number")
+
         self.width_mm  = width_mm
         self.height_mm = height_mm
         self.side_mm   = side_mm
